@@ -44,6 +44,11 @@ class Configuracion:
     frames_rearme: int = 5             # fotogramas sin ver rojo para volver a armar el PARE
     max_ignorar_rojo: float = 8.0      # s maximos ignorando el rojo tras reanudar
 
+    # ---------------- Clasificador Keras opcional ----------------
+    modelo_senales: str = r"D:\Academico\UNIVERSIDAD\2026-2\Visión artificial\Reto1\practica1-vision-artificial\CarritoVision\Modelos\MobileNet.keras"  # ruta al archivo .keras; vacio = detector HSV
+    intervalo_avance_lento: float = 2.0
+    intervalo_avance_rapido: float = 0.5
+
     # Rangos HSV (OpenCV: H 0-179, S 0-255, V 0-255). Rojo necesita 2 rangos.
     rojo_a: tuple = ((0, 120, 70), (10, 255, 255))
     rojo_b: tuple = ((170, 120, 70), (179, 255, 255))

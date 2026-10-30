@@ -48,6 +48,7 @@ class ControladorRobot:
         self.conectado = False
         self._ultimo_parar = 0.0
         self._ultima_accion = None
+        self._ultimo_adelante = 0.0
 
     def conectar(self):
         self.robot.conectar()
@@ -58,7 +59,7 @@ class ControladorRobot:
             accion = {"izquierda": "derecha", "derecha": "izquierda"}.get(accion, accion)
         return accion
 
-    def ejecutar(self, accion: str):
+    def ejecutar(self, accion: str, intervalo_adelante: float = 0.0):
         accion = self._traducir(accion)
         if accion == "parar":
             ahora = time.monotonic()
@@ -67,7 +68,12 @@ class ControladorRobot:
             self._ultimo_parar = ahora
             self.robot.parar()
         elif accion == "adelante":
+            ahora = time.monotonic()
+            if intervalo_adelante > 0 and self._ultima_accion == "adelante":
+                if ahora - self._ultimo_adelante < intervalo_adelante:
+                    return
             self.robot.adelante()
+            self._ultimo_adelante = ahora
         elif accion == "izquierda":
             self.robot.izquierda()
         elif accion == "derecha":

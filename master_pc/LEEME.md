@@ -11,6 +11,7 @@ Todo el codigo esta en `master_pc/`. `Robot.py` es el ORIGINAL del repositorio
     camara.py            Camara         -> webcam / celular (URL) / video, siempre el ultimo fotograma
     detector_linea.py    DetectorLinea  -> ROI, gris, Otsu, morfologia, contornos, centroide, error
     detector_senales.py  DetectorSenales-> HSV, inRange, morfologia, contornos, approxPolyDP (octagonos)
+    predictor_senales.py PredictorSenales -> carga .keras y clasifica PARE/SIGA/zona escolar/velocidad 60
     cerebro.py           Cerebro        -> maquina de estados SIGUIENDO / PARADO y decision de la accion
     control_robot.py     ControladorRobot y RobotSimulado -> envuelven Robot.py
     visualizacion.py     Visualizador   -> dibuja lo que "ve" el algoritmo
@@ -28,6 +29,9 @@ Todo el codigo esta en `master_pc/`. `Robot.py` es el ORIGINAL del repositorio
    (abre primero esa URL en el navegador del PC: si ahi se ve el video, aqui tambien)
 5. Robot real (primero con las ruedas en el aire):
                               python main.py --fuente http://IP:8080/video --mac AA:BB:CC:DD:EE:FF
+6. Modelo CNN (el archivo debe devolver cuatro probabilidades en el orden PARE, SIGA,
+   zona escolar, velocidad 60):
+                              python main.py --fuente http://IP:8080/video --modelo ruta/al/VGG16.keras
 
 Teclas: q = salir | ESPACIO = pausa manual (parada de seguridad)
 
@@ -40,3 +44,6 @@ Teclas: q = salir | ESPACIO = pausa manual (parada de seguridad)
                                        y pega los rangos con la tecla 's' en config.py (rojo_a, rojo_b, verde)
 - Tiempo del PARE definido por el docente -> --tiempo-pare SEGUNDOS
 - Guardar video para el poster      -> --guardar-video salida.mp4
+- Con `--modelo`, zona escolar envia `adelante` cada 2 segundos y las demas
+  clases de avance cada 0.5 segundos. Ajusta con `--intervalo-lento` y
+  `--intervalo-rapido`. Los giros y `parar` no se retrasan.

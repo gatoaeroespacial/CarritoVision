@@ -22,6 +22,7 @@ from config import Configuracion
 from control_robot import ControladorRobot
 from detector_linea import DetectorLinea
 from detector_senales import DetectorSenales
+from predictor_senales import PredictorSenales
 from visualizacion import Visualizador
 
 
@@ -31,6 +32,12 @@ class AplicacionReto:
         self.camara = Camara(cfg.fuente, cfg.ancho, cfg.alto)
         self.linea = DetectorLinea(cfg)
         self.senales = DetectorSenales(cfg)
+        self.predictor = (
+            PredictorSenales(cfg.modelo_senales,
+                             intervalo_lento=cfg.intervalo_avance_lento,
+                             intervalo_rapido=cfg.intervalo_avance_rapido)
+            if cfg.modelo_senales else None
+        )
         self.cerebro = Cerebro(cfg)
         self.robot = ControladorRobot(cfg)
         self.vista = Visualizador(cfg)
@@ -39,6 +46,7 @@ class AplicacionReto:
         self._t0 = time.monotonic()
         self._fps = 0.0
         self._escritor = None
+        self._ultima_clase_cnn = None
 
     def _ahora(self) -> float:
         """Reloj de decision. En video de archivo usa el tiempo del video
@@ -91,11 +99,17 @@ class AplicacionReto:
 
                 linea = self.linea.detectar(frame)
                 senales = self.senales.detectar(frame)
+                prediccion = self.predictor.predecir(frame) if self.predictor else None
                 decision = self.cerebro.decidir(linea, senales, self._ahora())
                 if decision.evento:
                     print(f"[{self._ahora():6.2f}s] {decision.evento}")
 
-                self.robot.ejecutar("parar" if self.pausado else decision.accion)
+                accion = "parar" if self.pausado else decision.accion
+                intervalo = prediccion.intervalo_adelante if prediccion else 0.0
+                if prediccion and prediccion.nombre != self._ultima_clase_cnn:
+                    print(f"[CNN] {prediccion.nombre} ({prediccion.confianza:.1%})")
+                    self._ultima_clase_cnn = prediccion.nombre
+                self.robot.ejecutar(accion, intervalo)
 
                 ahora = time.monotonic()
                 dt = max(ahora - t_prev, 1e-6)
@@ -146,6 +160,12 @@ def leer_argumentos() -> Configuracion:
                    help="area minima (fraccion del fotograma) para actuar ante una senal")
     p.add_argument("--sin-ventana", action="store_true", help="sin interfaz grafica")
     p.add_argument("--guardar-video", default="", help="guardar el video anotado (ej. salida.mp4)")
+    p.add_argument("--modelo", default=c.modelo_senales,
+                   help="ruta al modelo .keras (opcional)")
+    p.add_argument("--intervalo-lento", type=float, default=c.intervalo_avance_lento,
+                   help="segundos entre pulsos adelante en zona escolar")
+    p.add_argument("--intervalo-rapido", type=float, default=c.intervalo_avance_rapido,
+                   help="segundos entre pulsos adelante a velocidad normal/60")
     a = p.parse_args()
 
     c.fuente, c.mac, c.simulado = a.fuente, a.mac, a.simulado
@@ -153,6 +173,8 @@ def leer_argumentos() -> Configuracion:
     c.umbral_linea, c.roi_inicio = a.umbral, a.roi
     c.tiempo_pare, c.area_min_senal = a.tiempo_pare, a.area_senal
     c.ventana, c.guardar_video = not a.sin_ventana, a.guardar_video
+    c.modelo_senales = a.modelo
+    c.intervalo_avance_lento, c.intervalo_avance_rapido = a.intervalo_lento, a.intervalo_rapido
     return c
 
 

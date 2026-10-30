@@ -1,0 +1,21 @@
+[project]
+name = "carritovision"
+version = "0.1.0"
+description = "Sistema de visión artificial y control para robot seguidor de línea y detección de señales (Reto 2)"
+readme = "README.md"
+authors = [
+    { name = "Jonathan Cadena", email = "jonathancadenaloaiza@gmail.com" }
+]
+requires-python = ">=3.13"
+dependencies = [
+    "numpy>=2.5.3",
+    "opencv-python>=5.0.0.93",
+    "tensorflow>=2.20",
+]
+
+[project.scripts]
+carritovision = "carritovision:main"
+
+[build-system]
+requires = ["uv_build>=0.12.20,<0.13.0"]
+build-backend = "uv_build"
