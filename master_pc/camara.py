@@ -19,8 +19,9 @@ class Camara:
         self.ancho = ancho
         self.alto = alto
         self.rotacion = rotacion
-        self.es_archivo = os.path.isfile(self.fuente_txt)
-        self._src = int(self.fuente_txt) if self.fuente_txt.isdigit() else self.fuente_txt
+        ruta_resuelta = self._resolver_fuente(self.fuente_txt)
+        self.es_archivo = os.path.isfile(ruta_resuelta)
+        self._src = int(ruta_resuelta) if str(ruta_resuelta).isdigit() else ruta_resuelta
         self.fps = 30.0
         self.terminada = False       # True cuando un archivo de video se acabo
 
@@ -30,6 +31,25 @@ class Camara:
         self._nuevo = threading.Event()
         self._activo = False
         self._hilo = None
+
+    @staticmethod
+    def _resolver_fuente(fuente: str):
+        if not fuente or str(fuente).isdigit():
+            return fuente
+        if os.path.isfile(fuente):
+            return fuente
+        # Buscar en carpeta media/ relativo al directorio de trabajo o junto a este archivo
+        base_dir = os.path.dirname(os.path.abspath(__file__))
+        candidatos = [
+            os.path.join("media", fuente),
+            os.path.join(base_dir, "media", fuente),
+            os.path.join(base_dir, "media", os.path.basename(fuente)),
+            os.path.join("master_pc", "media", os.path.basename(fuente)),
+        ]
+        for c in candidatos:
+            if os.path.isfile(c):
+                return c
+        return fuente
 
     def _abrir(self):
         cap = cv2.VideoCapture(self._src)
@@ -49,6 +69,7 @@ class Camara:
                 f"No se pudo abrir la fuente de video: {self.fuente_txt}\n"
                 "  - Celular: revisa que la app de camara IP este transmitiendo y que "
                 "el PC y el celular esten en la misma red WiFi.\n"
+                "  - Archivo: revisa que el archivo exista en la carpeta 'media/' o indica la ruta correcta.\n"
                 "  - Webcam: prueba --fuente 0, 1, 2 ...")
         fps = self._cap.get(cv2.CAP_PROP_FPS)
         if fps and 1 < fps < 240:

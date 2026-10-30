@@ -1,17 +1,11 @@
 """
-cerebro.py - Clase Cerebro: toma las decisiones.
+cerebro.py - Clase Cerebro: toma las decisiones para Reto 1 y Reto 2.
 
-Recibe lo que "ve" el robot (linea + senales) y devuelve UNA accion:
-  'adelante' | 'izquierda' | 'derecha' | 'parar'
-
-Maquina de estados:
-  SIGUIENDO --(rojo confirmado)--> PARADO --(pasa tiempo_pare)--> SIGUIENDO
-Tras reanudar se ignora el rojo hasta que deje de verse (o pase max_ignorar_rojo),
-si no el robot se volveria a detener ante el mismo octagono.
-El verde (SIGA) se confirma y se reporta; el robot continua siguiendo la linea.
-
-Como el firmware mueve el robot en pulsos cortos (w = 100 ms, a/d = 30 ms),
-el error moderado se corrige ALTERNANDO giro y avance para no perder progreso.
+Recibe lo que "ve" el robot (línea + señales tradicionales o predicción CNN)
+y devuelve UNA decisión completa con:
+  - accion: 'adelante' | 'izquierda' | 'derecha' | 'parar'
+  - estado: SIGUIENDO | PARADO
+  - velocidad: NORMAL | LENTA (modulación de velocidad según señales de tráfico)
 """
 from dataclasses import dataclass
 from enum import Enum
@@ -23,18 +17,33 @@ class Estado(Enum):
     PARADO = "PARADO (PARE)"
 
 
+class ModoVelocidad(Enum):
+    NORMAL = "NORMAL (60 km/h)"
+    LENTA = "LENTA (Zona Escolar)"
+
+
 @dataclass
 class Decision:
     accion: str
     estado: Estado
-    evento: Optional[str] = None      # texto cuando ocurre algo notable
-    detalle: str = ""                 # motivo de la accion (para el HUD)
+    velocidad: ModoVelocidad = ModoVelocidad.NORMAL
+    evento: Optional[str] = None          # texto cuando ocurre algo notable
+    detalle: str = ""                     # motivo de la accion (para el HUD)
+    senal_detectada: Optional[str] = None # nombre de la señal activa
 
 
 class Cerebro:
     def __init__(self, cfg):
         self.cfg = cfg
         self.estado = Estado.SIGUIENDO
+        self.modo_velocidad = ModoVelocidad.NORMAL
+
+        # Control y debounce de señales CNN (Reto 2)
+        self.frames_confirmacion_cnn = getattr(cfg, "frames_confirmacion_cnn", 2)
+        self._conteo_cnn = {}
+        self._ultima_senal_confirmada = None
+
+        # Variables Reto 1 (señales HSV tradicionales)
         self._t_parada = 0.0
         self._c_rojo = 0
         self._c_verde = 0
@@ -42,45 +51,141 @@ class Cerebro:
         self._rojo_ignorado = False
         self._t_ignorar = 0.0
         self._sin_rojo = 0
+
+        # Seguimiento de línea
         self._perdida = 0
         self._ultimo_error = 0.0
         self._alternar = False
+
+        # Métricas de conteo
         self.paradas = 0
         self.senales_siga = 0
+        self.senales_zona_escolar = 0
+        self.senales_velocidad_60 = 0
 
     # ------------------------------------------------------------------
-    def decidir(self, linea, senales, t: float) -> Decision:
-        cfg = self.cfg
-        rojo, verde = senales.get("rojo"), senales.get("verde")
+    def decidir(
+        self,
+        linea,
+        senales=None,
+        t: float = 0.0,
+        senal_cnn=None,
+    ) -> Decision:
+        """
+        Determina la acción del robot.
+        Soporta señales predichas por la CNN (Reto 2) o señales HSV (Reto 1).
+        """
+        evento = None
 
-        # Re-armado del PARE tras reanudar (primero, antes de contar)
+        # ==============================================================
+        # 1. Procesamiento de Señal CNN (Reto 2)
+        # ==============================================================
+        if senal_cnn is not None:
+            # Extraer nombre si es un objeto ResultadoPrediccion o string
+            nombre_pred = getattr(senal_cnn, "clase", None) if hasattr(senal_cnn, "clase") else str(senal_cnn)
+            es_valida = getattr(senal_cnn, "es_valida", True) if hasattr(senal_cnn, "es_valida") else bool(nombre_pred)
+
+            senal_actual = nombre_pred if (es_valida and nombre_pred) else None
+
+            # Debouncing: conteo de fotogramas consecutivos de la misma señal
+            for k in list(self._conteo_cnn.keys()):
+                if k != senal_actual:
+                    self._conteo_cnn[k] = max(0, self._conteo_cnn[k] - 1)
+
+            if senal_actual:
+                self._conteo_cnn[senal_actual] = self._conteo_cnn.get(senal_actual, 0) + 1
+                conteo = self._conteo_cnn[senal_actual]
+            else:
+                conteo = 0
+
+            # Actuar ante señal si alcanza la confirmación
+            if senal_actual and conteo >= self.frames_confirmacion_cnn:
+                if senal_actual != self._ultima_senal_confirmada:
+                    self._ultima_senal_confirmada = senal_actual
+
+                    # --- SEÑAL PARE ---
+                    if senal_actual == "PARE":
+                        if self.estado is not Estado.PARADO:
+                            self.estado = Estado.PARADO
+                            self.paradas += 1
+                            evento = "SEÑAL PARE detectada (CNN): detenido hasta detectar SIGA"
+
+                    # --- SEÑAL SIGA ---
+                    elif senal_actual == "SIGA":
+                        if self.estado is Estado.PARADO:
+                            self.estado = Estado.SIGUIENDO
+                            self.senales_siga += 1
+                            evento = "SEÑAL SIGA detectada (CNN): reanudando marcha"
+                        else:
+                            self.senales_siga += 1
+                            evento = "SEÑAL SIGA detectada (CNN): continuando marcha"
+
+                    # --- SEÑAL ZONA ESCOLAR (Velocidad reducida) ---
+                    elif senal_actual == "ZONA_ESCOLAR":
+                        # Prioridad de PARE: ZONA ESCOLAR NO debe reanudar la marcha si está en PARE
+                        if self.estado is Estado.SIGUIENDO:
+                            if self.modo_velocidad is not ModoVelocidad.LENTA:
+                                self.modo_velocidad = ModoVelocidad.LENTA
+                                self.senales_zona_escolar += 1
+                                evento = "SEÑAL ZONA ESCOLAR detectada (CNN): reduciendo velocidad a LENTA (2.0s)"
+
+                    # --- SEÑAL VELOCIDAD DE 60 km/h (Velocidad normal) ---
+                    elif senal_actual in ("VELOCIDAD_60", "VELOCIDAD 60", "60"):
+                        # Prioridad de PARE: VELOCIDAD 60 NO debe reanudar la marcha si está en PARE
+                        if self.estado is Estado.SIGUIENDO:
+                            if self.modo_velocidad is not ModoVelocidad.NORMAL:
+                                self.modo_velocidad = ModoVelocidad.NORMAL
+                                self.senales_velocidad_60 += 1
+                                evento = "SEÑAL VELOCIDAD 60 detectada (CNN): aumentando a velocidad NORMAL (0.5s)"
+
+            if self.estado is Estado.PARADO:
+                return Decision(
+                    accion="parar",
+                    estado=self.estado,
+                    velocidad=self.modo_velocidad,
+                    evento=evento,
+                    detalle="PARE: detenido esperando SIGA",
+                    senal_detectada="PARE"
+                )
+
+            # Si está siguiendo, evalúa la línea y envía la velocidad actual
+            accion, detalle = self._seguir_linea(linea)
+            return Decision(
+                accion=accion,
+                estado=self.estado,
+                velocidad=self.modo_velocidad,
+                evento=evento,
+                detalle=f"{detalle} [{self.modo_velocidad.value}]",
+                senal_detectada=self._ultima_senal_confirmada
+            )
+
+        # ==============================================================
+        # 2. Modo Clásico por HSV (Reto 1, para retrocompatibilidad)
+        # ==============================================================
+        rojo = senales.get("rojo") if senales else None
+        verde = senales.get("verde") if senales else None
+
         if self._rojo_ignorado:
             self._sin_rojo = 0 if rojo is not None else self._sin_rojo + 1
-            if (self._sin_rojo >= cfg.frames_rearme
-                    or t - self._t_ignorar >= cfg.max_ignorar_rojo):
+            if (self._sin_rojo >= self.cfg.frames_rearme
+                    or t - self._t_ignorar >= self.cfg.max_ignorar_rojo):
                 self._rojo_ignorado = False
                 self._c_rojo = 0
 
-        # Confirmacion por varios fotogramas (evita falsos positivos).
-        # Contador "con fuga": un fotograma fallido resta 1 en vez de reiniciar,
-        # asi el desenfoque de movimiento no impide confirmar la senal.
-        # Tiene tope para que no quede "cargado" y dispare tarde.
-        tope = 2 * cfg.frames_confirmacion
-        rojo_grande = rojo is not None and rojo.area_rel >= cfg.area_min_senal
-        verde_grande = verde is not None and verde.area_rel >= cfg.area_min_senal
+        tope = 2 * self.cfg.frames_confirmacion
+        rojo_grande = rojo is not None and rojo.area_rel >= self.cfg.area_min_senal
+        verde_grande = verde is not None and verde.area_rel >= self.cfg.area_min_senal
         if self._rojo_ignorado:
-            self._c_rojo = 0                      # no acumular mientras se ignora
+            self._c_rojo = 0
         else:
             self._c_rojo = min(tope, self._c_rojo + 1) if rojo_grande else max(0, self._c_rojo - 1)
         self._c_verde = min(tope, self._c_verde + 1) if verde_grande else max(0, self._c_verde - 1)
 
-        evento = None
-
-        # ------------------ Estado PARADO ------------------
+        # Estado PARADO en Reto 1 (por tiempo)
         if self.estado is Estado.PARADO:
-            restante = cfg.tiempo_pare - (t - self._t_parada)
+            restante = self.cfg.tiempo_pare - (t - self._t_parada)
             if restante > 0:
-                return Decision("parar", self.estado, None, f"PARE: faltan {restante:.1f}s")
+                return Decision("parar", self.estado, self.modo_velocidad, None, f"PARE: faltan {restante:.1f}s")
             self.estado = Estado.SIGUIENDO
             self._rojo_ignorado = True
             self._t_ignorar = t
@@ -88,15 +193,14 @@ class Cerebro:
             self._c_rojo = 0
             evento = "Tiempo de PARE cumplido: reanudando"
 
-        # ------------------ Estado SIGUIENDO ------------------
-        if rojo_grande and self._c_rojo >= cfg.frames_confirmacion and not self._rojo_ignorado:
+        if rojo_grande and self._c_rojo >= self.cfg.frames_confirmacion and not self._rojo_ignorado:
             self.estado = Estado.PARADO
             self._t_parada = t
             self.paradas += 1
-            return Decision("parar", self.estado, "SENAL PARE detectada: deteniendo",
-                            f"PARE: faltan {cfg.tiempo_pare:.1f}s")
+            return Decision("parar", self.estado, self.modo_velocidad, "SENAL PARE detectada: deteniendo",
+                            f"PARE: faltan {self.cfg.tiempo_pare:.1f}s")
 
-        if verde_grande and self._c_verde >= cfg.frames_confirmacion:
+        if verde_grande and self._c_verde >= self.cfg.frames_confirmacion:
             if not self._verde_activo:
                 self._verde_activo = True
                 self.senales_siga += 1
@@ -105,7 +209,7 @@ class Cerebro:
             self._verde_activo = False
 
         accion, detalle = self._seguir_linea(linea)
-        return Decision(accion, self.estado, evento, detalle)
+        return Decision(accion, self.estado, self.modo_velocidad, evento, detalle)
 
     # ------------------------------------------------------------------
     def _seguir_linea(self, linea):

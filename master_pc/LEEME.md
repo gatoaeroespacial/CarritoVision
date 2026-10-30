@@ -1,42 +1,85 @@
-# Reto 1 - Robot seguidor de linea (PARE rojo / SIGA verde)
+# Reto 2 - Robot Seguidor de Línea con Redes Neuronales Convolucionales (CNN)
 
-Todo el codigo esta en `master_pc/`. `Robot.py` es el ORIGINAL del repositorio
-(sin cambios) y NO se toca el Arduino: el programa solo envia w/a/d/s/x.
+Sistema de visión artificial para robot seguidor de línea capaz de reconocer cuatro señales de tránsito mediante **Deep Learning (CNN)** y modular su velocidad o detenerse en tiempo real:
+- **PARE**: Detención completa y obligatoria hasta identificar la señal de SIGA (máxima prioridad).
+- **SIGA**: Inicia o continúa la marcha tras una parada.
+- **ZONA ESCOLAR**: Reduce considerablemente la velocidad (envío de comando adelante 'w' cada 2.0s).
+- **VELOCIDAD DE 60 km/h**: Aumenta o conserva la velocidad normal (envío de comando adelante 'w' cada 0.5s).
 
-## Instalacion
-    pip install -r requirements.txt
+---
 
-## Estructura (una clase por archivo)
-    config.py            Configuracion  -> todos los parametros ajustables
-    camara.py            Camara         -> webcam / celular (URL) / video, siempre el ultimo fotograma
-    detector_linea.py    DetectorLinea  -> ROI, gris, Otsu, morfologia, contornos, centroide, error
-    detector_senales.py  DetectorSenales-> HSV, inRange, morfologia, contornos, approxPolyDP (octagonos)
-    cerebro.py           Cerebro        -> maquina de estados SIGUIENDO / PARADO y decision de la accion
-    control_robot.py     ControladorRobot y RobotSimulado -> envuelven Robot.py
-    visualizacion.py     Visualizador   -> dibuja lo que "ve" el algoritmo
-    main.py              AplicacionReto -> une todo (punto de entrada)
-    herramientas/        generar_video_prueba.py, calibrar_hsv.py
-    tests/               test_reto1.py
+## 1. Estructura de archivos (`master_pc/`)
 
-## Orden recomendado de pruebas
-1. Pruebas automaticas:       python -m unittest discover -s tests -v
-2. Video de prueba, sin robot: python main.py --fuente prueba.mp4 --simulado --tiempo-pare 2
-   (si falta prueba.mp4:      python herramientas/generar_video_prueba.py prueba.mp4)
-3. Videos de ensayo del docente, sin robot:
-                              python main.py --fuente ruta/al/video.mp4 --simulado
-4. Celular, sin robot:        python main.py --fuente http://IP_DEL_CELULAR:8080/video --simulado
-   (abre primero esa URL en el navegador del PC: si ahi se ve el video, aqui tambien)
-5. Robot real (primero con las ruedas en el aire):
-                              python main.py --fuente http://IP:8080/video --mac AA:BB:CC:DD:EE:FF
+```text
+master_pc/
+├── modelos/
+│   └── MobileNet.keras         # Pesos calculados de la red convolucional (4 clases)
+├── clasificador_senales.py     # Clase ClasificadorSenales (carga .keras y predice fotos)
+├── cerebro.py                  # Máquina de estados (SIGUIENDO / PARADO) y modulación de velocidad
+├── control_robot.py            # ControladorRobot (regulación de frecuencia de pulsos 'w')
+├── detector_linea.py           # Detección de trayectoria y cálculo de error sobre la línea
+├── camara.py                   # Manejo de cámara IP celular / webcam / video
+├── visualizacion.py            # HUD con estado, velocidad, señal detectada y confianza
+├── config.py                   # Parámetros y calibración centralizada
+├── main.py                     # Punto de entrada de la aplicación
+├── media/                      # Videos de prueba (.mp4)
+├── herramientas/               # Scripts auxiliares
+└── tests/
+    ├── test_reto1.py           # Pruebas unitarias Reto 1 (método tradicional)
+    └── test_reto2.py           # Pruebas unitarias Reto 2 (CNN, velocidad y prioridad de PARE)
+```
 
-Teclas: q = salir | ESPACIO = pausa manual (parada de seguridad)
+---
 
-## Si algo no sale igual con la pista real
-- El robot gira al reves            -> agrega --invertir-giro
-- Linea clara sobre piso oscuro     -> agrega --linea-clara
-- No detecta la linea               -> revisa la ventana "Mascara de la linea"; prueba --umbral 90 (o --roi 0.45)
-- No detecta/actua tarde ante el octagono -> mira el % que muestra el cuadro de la senal y ajusta --area-senal
-- Colores rojo/verde no se detectan -> python herramientas/calibrar_hsv.py --fuente URL
-                                       y pega los rangos con la tecla 's' en config.py (rojo_a, rojo_b, verde)
-- Tiempo del PARE definido por el docente -> --tiempo-pare SEGUNDOS
-- Guardar video para el poster      -> --guardar-video salida.mp4
+## 2. Uso de la clase `ClasificadorSenales`
+
+La clase [`ClasificadorSenales`](clasificador_senales.py) carga el modelo de forma optimizada y permite clasificar tanto rutas de fotos en disco como matrices en memoria (`np.ndarray` BGR de OpenCV):
+
+### A. Desde Python:
+```python
+from clasificador_senales import ClasificadorSenales
+
+clasificador = ClasificadorSenales() # Carga automáticamente modelos/MobileNet.keras
+resultado = clasificador.predecir("ruta/a/foto.jpg")
+
+print("Señal detectada:", resultado.clase)         # ej. "ZONA_ESCOLAR"
+print("Confianza:", resultado.confianza)           # ej. 0.942
+print("Probabilidades:", resultado.probabilidades) # dict con las 4 clases
+```
+
+### B. Desde la línea de comandos:
+```powershell
+uv run python master_pc/clasificador_senales.py ruta/a/foto.jpg --umbral 0.60
+```
+
+---
+
+## 3. Control de Velocidad del Robot
+
+El robot mBot recibe comandos por Bluetooth (`w` adelante, `a` izquierda, `d` derecha, `x` parar). La velocidad se modula según el requerimiento mediante la **frecuencia de envío**:
+
+- **Velocidad Normal (60 km/h)**:
+  Se envía el comando de avance `'w'` cada **0.5 segundos** (frecuencia alta $\rightarrow$ mayor velocidad promedio).
+- **Velocidad Reducida (Zona Escolar)**:
+  Se envía el comando de avance `'w'` cada **2.0 segundos** (frecuencia baja $\rightarrow$ avance pausado y claramente diferenciable).
+- **PARE**:
+  Se envía `'x'` y el robot permanece detenido. Las señales de Zona Escolar o 60 km/h son ignoradas mientras está en PARE.
+
+---
+
+## 4. Comandos de Ejecución y Pruebas
+
+### Pruebas automáticas (unit tests):
+```powershell
+uv run python -m unittest discover -s master_pc/tests -v
+```
+
+### Ejecutar simulación con video (sin robot):
+```powershell
+uv run python master_pc/main.py --fuente media/prueba.mp4 --simulado
+```
+
+### Conectar al robot real con cámara IP del celular:
+```powershell
+uv run python master_pc/main.py --fuente http://IP_CELULAR:8080/video --mac AA:BB:CC:DD:EE:FF
+```
