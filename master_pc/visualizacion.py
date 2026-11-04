@@ -61,19 +61,26 @@ class Visualizador:
                             cv2.FONT_HERSHEY_SIMPLEX, 0.55, col, 2)
 
         # Señal predicha por CNN (Reto 2)
+        cnn_txt = "CNN: sin candidato"
         if pred_cnn is not None:
             clase_cnn = getattr(pred_cnn, "clase", None)
             conf_cnn = getattr(pred_cnn, "confianza", 0.0)
             es_val = getattr(pred_cnn, "es_valida", False)
+            bbox_cnn = getattr(pred_cnn, "bbox", None)
+
+            if bbox_cnn is not None:
+                x, y, w, h = bbox_cnn
+                cv2.rectangle(img, (x, y), (x + w, y + h), (255, 255, 0), 2)
 
             if es_val and clase_cnn:
                 col_senal = COLORES.get(clase_cnn, (0, 255, 255))
-                # Dibujar insignia en la parte superior derecha
-                texto_cnn = f"CNN: {clase_cnn} ({conf_cnn * 100:.1f}%)"
-                cv2.rectangle(img, (ancho - 270, 70), (ancho - 10, 105), (30, 30, 30), -1)
-                cv2.rectangle(img, (ancho - 270, 70), (ancho - 10, 105), col_senal, 2)
-                cv2.putText(img, texto_cnn, (ancho - 262, 94),
-                            cv2.FONT_HERSHEY_SIMPLEX, 0.50, col_senal, 2)
+                cnn_txt = f"CNN: {clase_cnn} ({conf_cnn * 100:.1f}%)"
+            elif pred_cnn is not None:
+                cnn_txt = f"CNN: baja confianza ({conf_cnn * 100:.1f}%)"
+
+        cv2.rectangle(img, (ancho - 300, 70), (ancho - 10, 105), (30, 30, 30), -1)
+        cv2.putText(img, cnn_txt, (ancho - 292, 94),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 255, 255), 1)
 
         # Panel superior de información (HUD)
         cv2.rectangle(img, (0, 0), (ancho, 65), (0, 0, 0), -1)
@@ -82,12 +89,25 @@ class Visualizador:
         cv2.putText(img, f"Estado: {estado_txt}   Accion: {accion_txt}", (8, 20),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 2)
 
-        # Modo de velocidad
+        # Modo de velocidad y señal que lo estableció
         modo_vel = getattr(decision, "velocidad", None)
-        vel_txt = f"Vel: {modo_vel.value}" if modo_vel else ""
+        if modo_vel:
+            vel_txt = "VELOCIDAD: ZONA ESCOLAR / LENTA" if modo_vel.name == "LENTA" \
+                else "VELOCIDAD: NORMAL / 60 km/h"
+        else:
+            vel_txt = "VELOCIDAD: N/A"
+        cv2.putText(img, f"{vel_txt}  FPS:{fps:4.1f}", (8, 48),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.42, (0, 255, 255), 1)
+
         detalle = decision.detalle if decision else ""
-        cv2.putText(img, f"{detalle}  {vel_txt}  FPS:{fps:4.1f}", (8, 48),
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 255, 255), 1)
+        if detalle:
+            cv2.putText(img, detalle[:62], (8, 125),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.42, (255, 255, 255), 1)
+        ultima_senal = getattr(decision, "senal_detectada", None) if decision else None
+        if ultima_senal:
+            cv2.putText(img, f"Ultima senal confirmada: {ultima_senal}", (8, 145),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.42,
+                        COLORES.get(ultima_senal, (255, 255, 255)), 1)
 
         return img
 

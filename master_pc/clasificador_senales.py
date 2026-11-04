@@ -29,6 +29,7 @@ class ResultadoPrediccion:
     confianza: float                        # Probabilidad máxima (0.0 a 1.0)
     probabilidades: Dict[str, float] = field(default_factory=dict)  # Probabilidad por cada clase
     es_valida: bool = False                 # True si confianza >= umbral
+    bbox: Optional[Tuple[int, int, int, int]] = None
 
 
 class ClasificadorSenales:
@@ -211,6 +212,11 @@ class ClasificadorSenales:
             probabilidades=dicc_probs,
             es_valida=es_valida
         )
+
+    @staticmethod
+    def sin_deteccion() -> "ResultadoPrediccion":
+        """Resultado explícito cuando no se encontró una región de señal."""
+        return ResultadoPrediccion(None, -1, 0.0, {}, es_valida=False)
 
 
 if __name__ == "__main__":

@@ -20,7 +20,7 @@ hiperparametros = {
 # Instanciamos el entrenador pasando la carpeta del dataset, el experimento y los hiperparámetros.
 # Los resultados se guardarán en: resultados/<experimento>/<nombremodelo>/
 trainer = CNNTrainer(
-    dataset_dir="dataset",      # Contiene las carpetas de clases: 0, 1, 2, ...
+    dataset_dir="CNN\dataset_roi",      # Contiene las carpetas de clases: 0, 1, 2, ...
     output_dir="resultados",    # Carpeta raíz de resultados
     experimento=nombre_exp,     # Nombre del experimento
     **hiperparametros,
@@ -31,9 +31,9 @@ trainer = CNNTrainer(
 # Si dejas la lista vacía [] o None, entrenará todas las disponibles.
 modelos_a_entrenar = [
     #"VGG16",
-    # "MobileNet",
+    "MobileNet",
     # "VGG19",
-    "ResNet50",
+    # "ResNet50",
     # "DenseNet121",
 ]
 

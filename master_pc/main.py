@@ -24,7 +24,9 @@ from clasificador_senales import ClasificadorSenales
 from config import Configuracion
 from control_robot import ControladorRobot
 from detector_linea import DetectorLinea
+from detector_candidato import DetectorCandidatoSenal
 from detector_senales import DetectorSenales
+from procesamiento_paralelo import ProcesamientoParalelo
 from visualizacion import Visualizador
 
 
@@ -33,6 +35,7 @@ class AplicacionReto:
         self.cfg = cfg
         self.camara = Camara(cfg.fuente, cfg.ancho, cfg.alto, rotacion=getattr(cfg, "rotacion", 0))
         self.linea = DetectorLinea(cfg)
+        self.candidato_senal = DetectorCandidatoSenal(cfg)
         self.cerebro = Cerebro(cfg)
         self.robot = ControladorRobot(cfg)
         self.vista = Visualizador(cfg)
@@ -59,6 +62,7 @@ class AplicacionReto:
         self._t0 = time.monotonic()
         self._fps = 0.0
         self._escritor = None
+        self.procesamiento = None
 
     def _ahora(self) -> float:
         """Reloj de decisión. En video de archivo usa el tiempo del video."""
@@ -86,6 +90,14 @@ class AplicacionReto:
 
         self.camara.iniciar()
         self.robot.conectar()
+        self.procesamiento = ProcesamientoParalelo(
+            self.linea,
+            self.senales_hsv,
+            self.clasificador,
+            cadencia_cnn=getattr(self.cfg, "cadencia_cnn", 1),
+            detector_candidato=self.candidato_senal if self.clasificador is not None else None,
+        )
+        self.procesamiento.iniciar()
         print("Corriendo. Teclas: 'q' salir, ESPACIO pausa. (Ctrl+C detiene el robot)")
         fallos = 0
         t_prev = time.monotonic()
@@ -108,17 +120,15 @@ class AplicacionReto:
                 fallos = 0
                 self._n += 1
 
-                # 1. Detección de la línea de seguimiento
-                linea = self.linea.detectar(frame)
-
-                # 2. Detección de señales (CNN o HSV)
-                pred_cnn = None
-                senales = None
+                # Reto 1 y CNN se procesan en workers independientes.
+                self.procesamiento.publicar(frame, self._n)
+                resultados = self.procesamiento.esperar(self._n)
+                linea = resultados.linea
+                senales = resultados.senales
+                pred_cnn = resultados.prediccion
                 if self.clasificador is not None:
-                    pred_cnn = self.clasificador.predecir(frame)
                     decision = self.cerebro.decidir(linea, t=self._ahora(), senal_cnn=pred_cnn)
                 else:
-                    senales = self.senales_hsv.detectar(frame)
                     decision = self.cerebro.decidir(linea, senales=senales, t=self._ahora())
 
                 if decision.evento:
@@ -155,6 +165,8 @@ class AplicacionReto:
             print(f"Error de comunicación con el robot: {e}")
             codigo = 1
         finally:
+            if self.procesamiento is not None:
+                self.procesamiento.cerrar()
             self.robot.cerrar()
             self.camara.liberar()
             if self._escritor is not None:
@@ -180,6 +192,8 @@ def leer_argumentos() -> Configuracion:
 
     # Argumentos CNN (Reto 2)
     p.add_argument("--modelo", default=c.ruta_modelo, help="ruta al archivo .keras")
+    p.add_argument("--cadencia-cnn", type=int, default=c.cadencia_cnn,
+                   help="inferir CNN cada N fotogramas (mayor valor = más FPS)")
     p.add_argument("--umbral-cnn", type=float, default=c.umbral_confianza_cnn, help="umbral mínimo confianza CNN")
     p.add_argument("--sin-cnn", action="store_true", help="forzar modo tradicional HSV sin CNN")
     p.add_argument("--intervalo-normal", type=float, default=c.intervalo_adelante_normal,
@@ -196,6 +210,7 @@ def leer_argumentos() -> Configuracion:
     c.umbral_linea, c.roi_inicio = a.umbral, a.roi
 
     c.ruta_modelo = a.modelo
+    c.cadencia_cnn = max(1, a.cadencia_cnn)
     c.umbral_confianza_cnn = a.umbral_cnn
     c.usar_cnn = not a.sin_cnn
     c.intervalo_adelante_normal = a.intervalo_normal

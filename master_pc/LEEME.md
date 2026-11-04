@@ -18,6 +18,7 @@ master_pc/
 ├── cerebro.py                  # Máquina de estados (SIGUIENDO / PARADO) y modulación de velocidad
 ├── control_robot.py            # ControladorRobot (regulación de frecuencia de pulsos 'w')
 ├── detector_linea.py           # Detección de trayectoria y cálculo de error sobre la línea
+├── procesamiento_paralelo.py   # Workers independientes para Reto 1 y la CNN
 ├── camara.py                   # Manejo de cámara IP celular / webcam / video
 ├── visualizacion.py            # HUD con estado, velocidad, señal detectada y confianza
 ├── config.py                   # Parámetros y calibración centralizada
@@ -26,7 +27,8 @@ master_pc/
 ├── herramientas/               # Scripts auxiliares
 └── tests/
     ├── test_reto1.py           # Pruebas unitarias Reto 1 (método tradicional)
-    └── test_reto2.py           # Pruebas unitarias Reto 2 (CNN, velocidad y prioridad de PARE)
+    ├── test_reto2.py           # Pruebas unitarias Reto 2 (CNN, velocidad y prioridad de PARE)
+    └── test_procesamiento_paralelo.py # Pruebas de coordinación entre los workers
 ```
 
 ---
@@ -68,6 +70,26 @@ El robot mBot recibe comandos por Bluetooth (`w` adelante, `a` izquierda, `d` de
 ---
 
 ## 4. Comandos de Ejecución y Pruebas
+
+## 5. Procesamiento concurrente
+
+Cada fotograma se publica una sola vez y se procesa en dos hilos independientes:
+
+- `reto1`: detecta la línea y las señales clásicas PARE/SIGA mediante HSV y contornos.
+- `modelo-cnn`: ejecuta la inferencia de la CNN cuando está habilitada.
+
+El bucle principal espera ambos resultados del mismo número de fotograma antes de
+tomar la decisión y enviar el comando al robot. Si el modo CNN se desactiva, solo
+se inicia el hilo de Reto 1.
+
+Antes de invocar la CNN, `detector_candidato.py` busca una región coloreada de
+señal en la zona superior del fotograma y entrega únicamente ese recorte al
+clasificador. Esto evita que la línea negra, el piso y el chasis se conviertan
+en parte de la entrada de la red. Si no se encuentra una región candidata, la
+predicción queda inválida y no cambia el estado del robot. Los recortes usados
+durante el entrenamiento deben conservar una composición equivalente (señal
+con un margen pequeño de fondo), y el preprocesamiento debe coincidir con la
+arquitectura del modelo exportado.
 
 ### Pruebas automáticas (unit tests):
 ```powershell

@@ -33,6 +33,13 @@ class Decision:
 
 
 class Cerebro:
+    CLASES_CNN = {
+        0: "PARE",
+        1: "SIGA",
+        2: "ZONA_ESCOLAR",
+        3: "VELOCIDAD_60",
+    }
+
     def __init__(self, cfg):
         self.cfg = cfg
         self.estado = Estado.SIGUIENDO
@@ -81,8 +88,7 @@ class Cerebro:
         # 1. Procesamiento de Señal CNN (Reto 2)
         # ==============================================================
         if senal_cnn is not None:
-            # Extraer nombre si es un objeto ResultadoPrediccion o string
-            nombre_pred = getattr(senal_cnn, "clase", None) if hasattr(senal_cnn, "clase") else str(senal_cnn)
+            nombre_pred = self._normalizar_senal_cnn(senal_cnn)
             es_valida = getattr(senal_cnn, "es_valida", True) if hasattr(senal_cnn, "es_valida") else bool(nombre_pred)
 
             senal_actual = nombre_pred if (es_valida and nombre_pred) else None
@@ -137,6 +143,8 @@ class Cerebro:
                                 self.modo_velocidad = ModoVelocidad.NORMAL
                                 self.senales_velocidad_60 += 1
                                 evento = "SEÑAL VELOCIDAD 60 detectada (CNN): aumentando a velocidad NORMAL (0.5s)"
+                            else:
+                                evento = "SEÑAL VELOCIDAD 60 detectada (CNN): velocidad NORMAL conservada"
 
             if self.estado is Estado.PARADO:
                 return Decision(
@@ -210,6 +218,42 @@ class Cerebro:
 
         accion, detalle = self._seguir_linea(linea)
         return Decision(accion, self.estado, self.modo_velocidad, evento, detalle)
+
+    @classmethod
+    def _normalizar_senal_cnn(cls, prediccion) -> Optional[str]:
+        """Convierte una prediccion CNN numerica o textual a una clase canonica."""
+        clase = getattr(prediccion, "clase", None)
+        if clase:
+            texto = str(clase).strip().upper().replace(" ", "_")
+            aliases = {
+                "VELOCIDAD_60_KM/H": "VELOCIDAD_60",
+                "VELOCIDAD_60_KM_H": "VELOCIDAD_60",
+                "60": "VELOCIDAD_60",
+            }
+            return aliases.get(texto, texto)
+
+        indice = getattr(prediccion, "id_clase", None)
+        if indice is not None:
+            try:
+                return cls.CLASES_CNN.get(int(indice))
+            except (TypeError, ValueError):
+                return None
+        if isinstance(prediccion, str):
+            return cls._normalizar_senal_cnn_texto(prediccion)
+        return None
+
+    @classmethod
+    def _normalizar_senal_cnn_texto(cls, texto: str) -> Optional[str]:
+        texto = texto.strip().upper().replace(" ", "_")
+        return {
+            "PARE": "PARE",
+            "SIGA": "SIGA",
+            "ZONA_ESCOLAR": "ZONA_ESCOLAR",
+            "VELOCIDAD_60": "VELOCIDAD_60",
+            "VELOCIDAD_60_KM/H": "VELOCIDAD_60",
+            "VELOCIDAD_60_KM_H": "VELOCIDAD_60",
+            "60": "VELOCIDAD_60",
+        }.get(texto)
 
     # ------------------------------------------------------------------
     def _seguir_linea(self, linea):

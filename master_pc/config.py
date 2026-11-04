@@ -12,14 +12,14 @@ from typing import Dict, Optional
 @dataclass
 class Configuracion:
     # ---------------- Fuente de video ----------------
-    fuente: str = "http://192.168.1.8:4747/video"  # URL del celular, webcam o archivo
+    fuente: str = "http://192.168.137.240:4747/video"  # URL del celular, webcam o archivo
     rotacion: int = 90           # 90 = rotar 90 grados a la derecha para enderezar el video
     ancho: int = 480             # todos los fotogramas se redimensionan a formato vertical
     alto: int = 640
     max_fallos_camara: int = 5   # fotogramas fallidos seguidos antes de abortar
 
     # ---------------- Robot (Bluetooth) ----------------
-    #mac: str = "00:1B:10:31:0A:AB"   # <-- CAMBIAR por la MAC real del mBot
+    #mac: str = "00:1B:10:31:0A:AB"   # 
     mac: str = "00:1B:10:21:2C:1B"
     puerto_bt: int = 1
     simulado: bool = False       # True = no envia nada al robot, solo imprime comandos
@@ -31,7 +31,12 @@ class Configuracion:
     ruta_modelo: str = "modelos/MobileNet.keras"        # Modelo entrenado
     umbral_confianza_cnn: float = 0.60                  # Probabilidad minima requerida
     frames_confirmacion_cnn: int = 2                    # Fotogramas consecutivos para confirmar señal
-    cadencia_cnn: int = 1                               # Evaluar CNN cada N fotogramas (1 = cada frame)
+    cadencia_cnn: int = 5                               # Evaluar CNN cada N fotogramas
+    cnn_saturacion_minima: int = 55                     # Colores de las señales frente al piso
+    cnn_valor_minimo: int = 45
+    cnn_area_minima: float = 0.002                      # Area minima del candidato dentro del ROI
+    cnn_lado_minimo: int = 12
+    cnn_margen: int = 12
 
     # Modulacion de velocidad (frecuencia de envio de comandos de avance 'w'):
     # Mayor velocidad: pulso cada 0.5s; Menor velocidad (Zona Escolar): pulso cada 2.0s

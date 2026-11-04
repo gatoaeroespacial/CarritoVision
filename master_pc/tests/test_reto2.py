@@ -18,6 +18,7 @@ from clasificador_senales import ClasificadorSenales, ResultadoPrediccion  # noq
 from config import Configuracion                         # noqa: E402
 from control_robot import ControladorRobot               # noqa: E402
 from detector_linea import ResultadoLinea                # noqa: E402
+from detector_candidato import DetectorCandidatoSenal   # noqa: E402
 
 
 class LineaCentrada:
@@ -71,6 +72,36 @@ class TestClasificadorCNN(unittest.TestCase):
                 os.remove(ruta_temp)
 
 
+class TestDetectorCandidatoCNN(unittest.TestCase):
+    def test_no_confunde_linea_negra_con_senal(self):
+        cfg = Configuracion()
+        detector = DetectorCandidatoSenal(cfg)
+        imagen = np.full((640, 480, 3), 205, dtype=np.uint8)
+        import cv2
+        cv2.line(imagen, (240, 640), (240, 200), (20, 20, 20), 30)
+        self.assertFalse(detector.detectar(imagen).visible)
+
+    def test_entrega_recorte_de_senal_coloreada(self):
+        cfg = Configuracion()
+        detector = DetectorCandidatoSenal(cfg)
+        imagen = np.full((640, 480, 3), 205, dtype=np.uint8)
+        import cv2
+        cv2.rectangle(imagen, (180, 100), (300, 220), (0, 0, 220), -1)
+        resultado = detector.detectar(imagen)
+        self.assertTrue(resultado.visible)
+        self.assertIsNotNone(resultado.recorte)
+        self.assertIsNotNone(resultado.bbox)
+        self.assertEqual(resultado.recorte.shape, (192, 480, 3))
+
+    def test_usa_el_mismo_roi_de_la_linea(self):
+        cfg = Configuracion(roi_inicio=0.30, roi_fin=0.40)
+        detector = DetectorCandidatoSenal(cfg)
+        imagen = np.full((640, 480, 3), 205, dtype=np.uint8)
+        import cv2
+        cv2.rectangle(imagen, (180, 60), (300, 170), (0, 0, 220), -1)
+        self.assertFalse(detector.detectar(imagen).visible)
+
+
 class TestCerebroReto2(unittest.TestCase):
     def setUp(self):
         cfg = Configuracion()
@@ -93,6 +124,13 @@ class TestCerebroReto2(unittest.TestCase):
         self.assertEqual(self.cerebro.estado, Estado.PARADO)
         self.assertEqual(d2.accion, "parar")
         self.assertIn("PARE", d2.detalle)
+
+    def test_id_numerico_cero_se_interpreta_como_pare(self):
+        pare = ResultadoPrediccion(None, 0, 0.95, {}, es_valida=True)
+        self.cerebro.decidir(self.linea, senal_cnn=pare)
+        decision = self.cerebro.decidir(self.linea, senal_cnn=pare)
+        self.assertEqual(decision.estado, Estado.PARADO)
+        self.assertEqual(decision.accion, "parar")
 
     def test_prioridad_pare_ignora_zona_escolar_y_velocidad60(self):
         pare = ResultadoPrediccion("PARE", 0, 0.95, {}, es_valida=True)
@@ -141,6 +179,14 @@ class TestCerebroReto2(unittest.TestCase):
 
         self.assertEqual(self.cerebro.modo_velocidad, ModoVelocidad.NORMAL)
         self.assertEqual(d2.velocidad, ModoVelocidad.NORMAL)
+
+    def test_60_conserva_velocidad_normal_si_ya_es_normal(self):
+        v60 = ResultadoPrediccion("VELOCIDAD_60", 3, 0.95, {}, es_valida=True)
+        self.cerebro.decidir(self.linea, senal_cnn=v60)
+        decision = self.cerebro.decidir(self.linea, senal_cnn=v60)
+        self.assertEqual(self.cerebro.modo_velocidad, ModoVelocidad.NORMAL)
+        self.assertEqual(decision.accion, "adelante")
+        self.assertIn("velocidad NORMAL conservada", decision.evento)
 
 
 class TestControladorRobotVelocidad(unittest.TestCase):
