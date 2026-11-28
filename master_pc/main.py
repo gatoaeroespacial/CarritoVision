@@ -20,6 +20,7 @@ from camara import Camara
 from cerebro import Cerebro
 from config import Configuracion
 from control_robot import ControladorRobot
+from detector_cnn import DetectorSenalesCNN
 from detector_linea import DetectorLinea
 from detector_senales import DetectorSenales
 from visualizacion import Visualizador
@@ -30,7 +31,8 @@ class AplicacionReto:
         self.cfg = cfg
         self.camara = Camara(cfg.fuente, cfg.ancho, cfg.alto, rotacion=getattr(cfg, "rotacion", 0))
         self.linea = DetectorLinea(cfg)
-        self.senales = DetectorSenales(cfg)
+        self.cnn = DetectorSenalesCNN(cfg) if getattr(cfg, "usar_cnn", True) else None
+        self.senales = None if self.cnn is not None else DetectorSenales(cfg)
         self.cerebro = Cerebro(cfg)
         self.robot = ControladorRobot(cfg)
         self.vista = Visualizador(cfg)
@@ -90,8 +92,13 @@ class AplicacionReto:
                 self._n += 1
 
                 linea = self.linea.detectar(frame)
-                senales = self.senales.detectar(frame)
-                decision = self.cerebro.decidir(linea, senales, self._ahora())
+                if self.cnn is not None:
+                    cnn = self.cnn.detectar(frame)
+                    senales = {"rojo": None, "verde": None}
+                else:
+                    cnn = None
+                    senales = self.senales.detectar(frame)
+                decision = self.cerebro.decidir(linea, senales, self._ahora(), cnn=cnn)
                 if decision.evento:
                     print(f"[{self._ahora():6.2f}s] {decision.evento}")
 
@@ -103,7 +110,7 @@ class AplicacionReto:
                 t_prev = ahora
 
                 if self.cfg.ventana or self.cfg.guardar_video:
-                    img = self.vista.dibujar(frame, linea, senales, decision, self._fps, self.pausado)
+                    img = self.vista.dibujar(frame, linea, senales, decision, self._fps, self.pausado, cnn=cnn)
                     self._guardar(img)
                     if self.cfg.ventana:
                         cv2.imshow("Reto 1 - Vision", img)
@@ -121,13 +128,16 @@ class AplicacionReto:
             print(f"Error de comunicacion con el robot: {e}")
             codigo = 1
         finally:
+            if self.cnn is not None:
+                self.cnn.cerrar()
             self.robot.cerrar()          # siempre envia 'x' y cierra Bluetooth
             self.camara.liberar()
             if self._escritor is not None:
                 self._escritor.release()
             cv2.destroyAllWindows()
-            print(f"Resumen: {self._n} fotogramas | PAREs cumplidos/iniciados: "
-                  f"{self.cerebro.paradas} | SIGA detectados: {self.cerebro.senales_siga}")
+            print(f"Resumen: {self._n} fotogramas | PARE: {self.cerebro.paradas} | "
+                  f"SIGA: {self.cerebro.senales_siga} | PASO PEATONAL: {self.cerebro.senales_peatonal} | "
+                  f"VEL 60: {self.cerebro.senales_vel60}")
         return codigo
 
 
@@ -145,6 +155,10 @@ def leer_argumentos() -> Configuracion:
     p.add_argument("--tiempo-pare", type=float, default=c.tiempo_pare, help="segundos de PARE")
     p.add_argument("--area-senal", type=float, default=c.area_min_senal,
                    help="area minima (fraccion del fotograma) para actuar ante una senal")
+    p.add_argument("--sin-cnn", action="store_true", help="usar detector HSV en lugar de MobileNet")
+    p.add_argument("--modelo-cnn", default=c.modelo_cnn, help="ruta al modelo .keras")
+    p.add_argument("--confianza-cnn", type=float, default=c.confianza_min_cnn,
+                   help="confianza minima (0-1) para aceptar una senal del CNN")
     p.add_argument("--sin-ventana", action="store_true", help="sin interfaz grafica")
     p.add_argument("--guardar-video", default="", help="guardar el video anotado (ej. salida.mp4)")
     a = p.parse_args()
@@ -153,6 +167,7 @@ def leer_argumentos() -> Configuracion:
     c.invertir_giro, c.linea_oscura = a.invertir_giro, not a.linea_clara
     c.umbral_linea, c.roi_inicio = a.umbral, a.roi
     c.tiempo_pare, c.area_min_senal = a.tiempo_pare, a.area_senal
+    c.usar_cnn, c.modelo_cnn, c.confianza_min_cnn = not a.sin_cnn, a.modelo_cnn, a.confianza_cnn
     c.ventana, c.guardar_video = not a.sin_ventana, a.guardar_video
     return c
 

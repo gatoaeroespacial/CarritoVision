@@ -165,5 +165,87 @@ class PruebasRobotReal(unittest.TestCase):
         self.assertEqual(falso.enviado, b"x")
 
 
+class PruebasCNN(unittest.TestCase):
+    def linea(self, e=0.0):
+        return ResultadoLinea(True, 320, 300, e, 0.1)
+
+    def test_confianza_menor_a_80_se_ignora(self):
+        from detector_cnn import ResultadoCNN
+        cfg = Configuracion(frames_confirmacion=2, confianza_min_cnn=0.80)
+        c = Cerebro(cfg)
+        sin = {"rojo": None, "verde": None}
+        baja = ResultadoCNN(0, "PARE", 0.79, valida=False)
+        for i in range(5):
+            d = c.decidir(self.linea(), sin, i * 0.1, cnn=baja)
+            self.assertEqual(d.estado, Estado.SIGUIENDO)
+        self.assertEqual(c.paradas, 0)
+
+    def test_paso_peatonal_reduce_velocidad_hasta_velocidad_60(self):
+        from detector_cnn import ResultadoCNN
+        cfg = Configuracion(frames_confirmacion=2, confianza_min_cnn=0.80)
+        c = Cerebro(cfg)
+        sin = {"rojo": None, "verde": None}
+        peatonal = ResultadoCNN(2, "PASO PEATONAL", 0.90, valida=True)
+        vel60 = ResultadoCNN(3, "VELOCIDAD 60", 0.92, valida=True)
+
+        # Velocidad inicial es NORMAL
+        self.assertEqual(c.decidir(self.linea(), sin, 0.0).velocidad, "NORMAL")
+
+        # Confirmar PASO PEATONAL -> pasa a LENTO y hace pausa 1 de cada 4 frames (-25%)
+        c.decidir(self.linea(), sin, 0.1, cnn=peatonal)
+        d = c.decidir(self.linea(), sin, 0.2, cnn=peatonal)
+        self.assertEqual(d.velocidad, "LENTO")
+        acciones = [c.decidir(self.linea(), sin, 0.3 + i * 0.1).accion for i in range(8)]
+        self.assertEqual(acciones.count("parar"), 2)
+        self.assertEqual(acciones.count("adelante"), 6)
+
+        # Confirmar VELOCIDAD 60 -> vuelve a NORMAL
+        c.decidir(self.linea(), sin, 2.0, cnn=vel60)
+        d = c.decidir(self.linea(), sin, 2.1, cnn=vel60)
+        self.assertEqual(d.velocidad, "NORMAL")
+        acciones_normales = [c.decidir(self.linea(), sin, 2.2 + i * 0.1).accion for i in range(8)]
+        self.assertEqual(acciones_normales.count("parar"), 0)
+
+    def test_factor_velocidad_peatonal_personalizable(self):
+        from detector_cnn import ResultadoCNN
+        cfg = Configuracion(frames_confirmacion=1, factor_velocidad_peatonal=0.50)
+        c = Cerebro(cfg)
+        sin = {"rojo": None, "verde": None}
+        peatonal = ResultadoCNN(2, "PASO PEATONAL", 0.99, valida=True)
+        c.decidir(self.linea(), sin, 0.0, cnn=peatonal)
+        acciones = [c.decidir(self.linea(), sin, 0.1 + i * 0.1).accion for i in range(6)]
+        self.assertEqual(acciones.count("parar"), 3)
+        self.assertEqual(acciones.count("adelante"), 3)
+
+    def test_pare_y_siga_cnn(self):
+        from detector_cnn import ResultadoCNN
+        cfg = Configuracion(frames_confirmacion=2, tiempo_pare=1.0, confianza_min_cnn=0.80)
+        c = Cerebro(cfg)
+        sin = {"rojo": None, "verde": None}
+        siga = ResultadoCNN(1, "SIGA", 0.85, valida=True)
+        pare = ResultadoCNN(0, "PARE", 0.95, valida=True)
+
+        c.decidir(self.linea(), sin, 0.0, cnn=siga)
+        c.decidir(self.linea(), sin, 0.1, cnn=siga)
+        self.assertEqual(c.senales_siga, 1)
+
+        c.decidir(self.linea(), sin, 0.2, cnn=pare)
+        d = c.decidir(self.linea(), sin, 0.3, cnn=pare)
+        self.assertEqual(d.estado, Estado.PARADO)
+        self.assertEqual(d.accion, "parar")
+        self.assertEqual(c.paradas, 1)
+
+    def test_visualizacion_muestra_cnn_y_velocidad(self):
+        from detector_cnn import ResultadoCNN
+        from visualizacion import Visualizador
+        cfg = Configuracion()
+        v = Visualizador(cfg)
+        c = Cerebro(cfg)
+        cnn = ResultadoCNN(2, "PASO PEATONAL", 0.88, valida=True)
+        d = c.decidir(self.linea(), {"rojo": None, "verde": None}, 0.0, cnn=cnn)
+        img = v.dibujar(piso(), self.linea(), {"rojo": None, "verde": None}, d, 30.0, cnn=cnn)
+        self.assertEqual(img.shape, (480, 640, 3))
+
+
 if __name__ == "__main__":
     unittest.main()

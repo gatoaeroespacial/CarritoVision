@@ -11,7 +11,7 @@ from dataclasses import dataclass
 @dataclass
 class Configuracion:
     # ---------------- Fuente de video ----------------
-    fuente: str = "http://192.168.137.210:8080/video"  # URL del celular o webcam/video
+    fuente: str = "http://192.168.137.252:8080/video"  # URL del celular o webcam/video
     rotacion: int = 90           # 90 = rotar 90 grados a la derecha para enderechar el video
     ancho: int = 480             # todos los fotogramas se redimensionan a formato vertical
     alto: int = 640
@@ -52,6 +52,14 @@ class Configuracion:
     rojo_a: tuple = ((0, 70, 50), (12, 255, 255))
     rojo_b: tuple = ((168, 70, 50), (179, 255, 255))
     verde: tuple = ((35, 60, 40), (90, 255, 255))
+
+    # ---------------- Senales (CNN MobileNet) ----------------
+    usar_cnn: bool = True
+    modelo_cnn: str = "MobileNet.keras"
+    confianza_min_cnn: float = 0.94  # confianza minima (80%) para aceptar una senal
+    multiescala_cnn: bool = True     # evalua recortes cercanos/medios para detectar senales mas lejos
+    min_color_senal_cnn: float = 0.008  # fraccion minima de pixeles con color vivo (evita confundir el suelo con SIGA)
+    factor_velocidad_peatonal: float = 0.20  # velocidad en PASO PEATONAL (0.75 = 25% mas lento, 0.50 = mitad, etc.)
 
     # ---------------- Salida ----------------
     ventana: bool = True
