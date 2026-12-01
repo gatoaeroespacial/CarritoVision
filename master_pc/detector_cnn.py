@@ -7,7 +7,7 @@ cache junto al .keras) para lograr inferencia en ~12 ms por fotograma en CPU.
 Clases del modelo:
   0: PARE
   1: SIGA
-  2: PASO PEATONAL
+  2: ZONA ESCOLAR
   3: VELOCIDAD 60
 """
 from dataclasses import dataclass
@@ -21,7 +21,7 @@ import numpy as np
 CLASES_CNN = {
     0: "PARE",
     1: "SIGA",
-    2: "PASO PEATONAL",
+    2: "ZONA ESCOLAR",
     3: "VELOCIDAD 60",
 }
 

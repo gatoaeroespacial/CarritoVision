@@ -29,7 +29,7 @@ class Decision:
     estado: Estado
     evento: Optional[str] = None      # texto cuando ocurre algo notable
     detalle: str = ""                 # motivo de la accion (para el HUD)
-    velocidad: str = "NORMAL"         # "NORMAL" (Vel. 60) o "LENTO" (Paso peatonal -25%)
+    velocidad: str = "NORMAL"         # "NORMAL" (Vel. 60) o "LENTO" (Zona escolar)
 
 
 class Cerebro:
@@ -98,23 +98,37 @@ class Cerebro:
 
         # ------------------ Estado PARADO ------------------
         if self.estado is Estado.PARADO:
-            restante = cfg.tiempo_pare - (t - self._t_parada)
-            if restante > 0:
-                return Decision("parar", self.estado, None, f"PARE: faltan {restante:.1f}s", self.velocidad)
-            self.estado = Estado.SIGUIENDO
-            self._rojo_ignorado = True
-            self._t_ignorar = t
-            self._sin_rojo = 0
-            self._c_rojo = 0
-            evento = "Tiempo de PARE cumplido: reanudando"
+            if getattr(cfg, "pare_hasta_siga", True):
+                if not (verde_grande and self._c_verde >= cfg.frames_confirmacion):
+                    return Decision("parar", self.estado, None, "PARE: esperando SIGA", self.velocidad)
+                self.estado = Estado.SIGUIENDO
+                self._rojo_ignorado = True
+                self._t_ignorar = t
+                self._sin_rojo = 0
+                self._c_rojo = 0
+                self._verde_activo = True
+                self.senales_siga += 1
+                evento = "SENAL SIGA detectada: reanudando"
+            else:
+                restante = cfg.tiempo_pare - (t - self._t_parada)
+                if restante > 0:
+                    return Decision("parar", self.estado, None, f"PARE: faltan {restante:.1f}s", self.velocidad)
+                self.estado = Estado.SIGUIENDO
+                self._rojo_ignorado = True
+                self._t_ignorar = t
+                self._sin_rojo = 0
+                self._c_rojo = 0
+                evento = "Tiempo de PARE cumplido: reanudando"
 
         # ------------------ Estado SIGUIENDO ------------------
         if rojo_grande and self._c_rojo >= cfg.frames_confirmacion and not self._rojo_ignorado:
             self.estado = Estado.PARADO
             self._t_parada = t
             self.paradas += 1
+            detalle_pare = ("PARE: esperando SIGA" if getattr(cfg, "pare_hasta_siga", True)
+                            else f"PARE: faltan {cfg.tiempo_pare:.1f}s")
             return Decision("parar", self.estado, "SENAL PARE detectada: deteniendo",
-                            f"PARE: faltan {cfg.tiempo_pare:.1f}s", self.velocidad)
+                            detalle_pare, self.velocidad)
 
         if verde_grande and self._c_verde >= cfg.frames_confirmacion:
             if not self._verde_activo:
@@ -131,7 +145,7 @@ class Cerebro:
                 self.velocidad = "LENTO"
                 self._acum_velocidad = 0.0
                 reduccion = int(round((1.0 - float(getattr(cfg, "factor_velocidad_peatonal", 0.75))) * 100))
-                evento = f"SENAL PASO PEATONAL detectada: velocidad LENTO (-{reduccion}%)"
+                evento = f"SENAL ZONA ESCOLAR detectada: velocidad LENTO (-{reduccion}%)"
         elif not cnn_peatonal:
             self._peatonal_activo = False
 

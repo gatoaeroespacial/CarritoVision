@@ -136,7 +136,7 @@ class AplicacionReto:
                 self._escritor.release()
             cv2.destroyAllWindows()
             print(f"Resumen: {self._n} fotogramas | PARE: {self.cerebro.paradas} | "
-                  f"SIGA: {self.cerebro.senales_siga} | PASO PEATONAL: {self.cerebro.senales_peatonal} | "
+                  f"SIGA: {self.cerebro.senales_siga} | ZONA ESCOLAR: {self.cerebro.senales_peatonal} | "
                   f"VEL 60: {self.cerebro.senales_vel60}")
         return codigo
 

@@ -41,7 +41,8 @@ class Configuracion:
     frames_busqueda: int = 12    # fotogramas girando hacia el ultimo lado si se pierde la linea
 
     # ---------------- Senales (octagonos) ----------------
-    tiempo_pare: float = 5.0     # segundos detenido en PARE (lo define el docente)
+    pare_hasta_siga: bool = True # True = detenido en PARE hasta ver SIGA; False = usa tiempo_pare
+    tiempo_pare: float = 5.0     # segundos detenido en PARE (si pare_hasta_siga=False)
     area_min_senal: float = 0.012      # fraccion del fotograma para "actuar" ante la senal
     area_min_deteccion: float = 0.002  # fraccion minima para dibujarla/mostrarla
     frames_confirmacion: int = 3       # fotogramas seguidos para confirmar una senal
@@ -59,7 +60,7 @@ class Configuracion:
     confianza_min_cnn: float = 0.94  # confianza minima (80%) para aceptar una senal
     multiescala_cnn: bool = True     # evalua recortes cercanos/medios para detectar senales mas lejos
     min_color_senal_cnn: float = 0.008  # fraccion minima de pixeles con color vivo (evita confundir el suelo con SIGA)
-    factor_velocidad_peatonal: float = 0.20  # velocidad en PASO PEATONAL (0.75 = 25% mas lento, 0.50 = mitad, etc.)
+    factor_velocidad_peatonal: float = 0.20  # velocidad en ZONA ESCOLAR (0.75 = 25% mas lento, 0.50 = mitad, etc.)
 
     # ---------------- Salida ----------------
     ventana: bool = True

@@ -108,7 +108,7 @@ class PruebasCerebro(unittest.TestCase):
 
     def test_pare_dura_lo_configurado_y_no_repite(self):
         from detector_senales import Senal
-        cfg = Configuracion(tiempo_pare=2.0)
+        cfg = Configuracion(tiempo_pare=2.0, pare_hasta_siga=False)
         c = Cerebro(cfg)
         rojo = Senal("rojo", 0.05, (0, 0, 10, 10), 8, None)
         sin = {"rojo": None, "verde": None}
@@ -182,16 +182,16 @@ class PruebasCNN(unittest.TestCase):
 
     def test_paso_peatonal_reduce_velocidad_hasta_velocidad_60(self):
         from detector_cnn import ResultadoCNN
-        cfg = Configuracion(frames_confirmacion=2, confianza_min_cnn=0.80)
+        cfg = Configuracion(frames_confirmacion=2, confianza_min_cnn=0.80, factor_velocidad_peatonal=0.75)
         c = Cerebro(cfg)
         sin = {"rojo": None, "verde": None}
-        peatonal = ResultadoCNN(2, "PASO PEATONAL", 0.90, valida=True)
+        peatonal = ResultadoCNN(2, "ZONA ESCOLAR", 0.90, valida=True)
         vel60 = ResultadoCNN(3, "VELOCIDAD 60", 0.92, valida=True)
 
         # Velocidad inicial es NORMAL
         self.assertEqual(c.decidir(self.linea(), sin, 0.0).velocidad, "NORMAL")
 
-        # Confirmar PASO PEATONAL -> pasa a LENTO y hace pausa 1 de cada 4 frames (-25%)
+        # Confirmar ZONA ESCOLAR -> pasa a LENTO y hace pausa 1 de cada 4 frames (-25%)
         c.decidir(self.linea(), sin, 0.1, cnn=peatonal)
         d = c.decidir(self.linea(), sin, 0.2, cnn=peatonal)
         self.assertEqual(d.velocidad, "LENTO")
@@ -211,11 +211,34 @@ class PruebasCNN(unittest.TestCase):
         cfg = Configuracion(frames_confirmacion=1, factor_velocidad_peatonal=0.50)
         c = Cerebro(cfg)
         sin = {"rojo": None, "verde": None}
-        peatonal = ResultadoCNN(2, "PASO PEATONAL", 0.99, valida=True)
+        peatonal = ResultadoCNN(2, "ZONA ESCOLAR", 0.99, valida=True)
         c.decidir(self.linea(), sin, 0.0, cnn=peatonal)
         acciones = [c.decidir(self.linea(), sin, 0.1 + i * 0.1).accion for i in range(6)]
         self.assertEqual(acciones.count("parar"), 3)
         self.assertEqual(acciones.count("adelante"), 3)
+
+    def test_pare_espera_hasta_siga(self):
+        from detector_cnn import ResultadoCNN
+        cfg = Configuracion(frames_confirmacion=2, tiempo_pare=1.0, confianza_min_cnn=0.80, pare_hasta_siga=True)
+        c = Cerebro(cfg)
+        sin = {"rojo": None, "verde": None}
+        pare = ResultadoCNN(0, "PARE", 0.95, valida=True)
+        siga = ResultadoCNN(1, "SIGA", 0.95, valida=True)
+
+        c.decidir(self.linea(), sin, 0.0, cnn=pare)
+        d = c.decidir(self.linea(), sin, 0.1, cnn=pare)
+        self.assertEqual(d.estado, Estado.PARADO)
+
+        # Aunque pasen 10 segundos sin SIGA, sigue detenido
+        d = c.decidir(self.linea(), sin, 10.5)
+        self.assertEqual(d.estado, Estado.PARADO)
+        self.assertEqual(d.accion, "parar")
+
+        # Al detectar SIGA confirmado, reanuda
+        c.decidir(self.linea(), sin, 10.6, cnn=siga)
+        d = c.decidir(self.linea(), sin, 10.7, cnn=siga)
+        self.assertEqual(d.estado, Estado.SIGUIENDO)
+        self.assertEqual(d.accion, "adelante")
 
     def test_pare_y_siga_cnn(self):
         from detector_cnn import ResultadoCNN
@@ -241,7 +264,7 @@ class PruebasCNN(unittest.TestCase):
         cfg = Configuracion()
         v = Visualizador(cfg)
         c = Cerebro(cfg)
-        cnn = ResultadoCNN(2, "PASO PEATONAL", 0.88, valida=True)
+        cnn = ResultadoCNN(2, "ZONA ESCOLAR", 0.88, valida=True)
         d = c.decidir(self.linea(), {"rojo": None, "verde": None}, 0.0, cnn=cnn)
         img = v.dibujar(piso(), self.linea(), {"rojo": None, "verde": None}, d, 30.0, cnn=cnn)
         self.assertEqual(img.shape, (480, 640, 3))
