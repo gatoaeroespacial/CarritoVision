@@ -1,0 +1,16 @@
+Experimento: experimento_30_epocas
+Modelo: VGG16
+Épocas totales entrenadas: 30
+Mejor época seleccionada: 29
+============================================================
+
+              precision    recall  f1-score   support
+
+           0     1.0000    0.9167    0.9565        12
+           1     1.0000    0.9231    0.9600        13
+           2     0.8750    1.0000    0.9333        14
+           3     1.0000    1.0000    1.0000        13
+
+    accuracy                         0.9615        52
+   macro avg     0.9688    0.9599    0.9625        52
+weighted avg     0.9663    0.9615    0.9620        52

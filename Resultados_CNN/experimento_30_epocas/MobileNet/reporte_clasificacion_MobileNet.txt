@@ -1,0 +1,16 @@
+Experimento: experimento_30_epocas
+Modelo: MobileNet
+Épocas totales entrenadas: 30
+Mejor época seleccionada: 30
+============================================================
+
+              precision    recall  f1-score   support
+
+           0     1.0000    1.0000    1.0000        12
+           1     1.0000    1.0000    1.0000        13
+           2     1.0000    1.0000    1.0000        14
+           3     1.0000    1.0000    1.0000        13
+
+    accuracy                         1.0000        52
+   macro avg     1.0000    1.0000    1.0000        52
+weighted avg     1.0000    1.0000    1.0000        52
